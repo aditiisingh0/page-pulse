@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Page Pulse — instant page health readout</title>
+<meta name="description" content="Paste a URL, get an instant diagnostic readout: status, speed, title, meta, headings, alt text, and word count." />
+<style>
+  :root {
+    --bg: #10131a;
+    --panel: #171b25;
+    --panel-line: #262c3a;
+    --text: #e7eaf0;
+    --muted: #8891a3;
+    --pulse: #3fd6a6;
+    --pulse-dim: #1f6e57;
+    --warn: #f0b94f;
+    --bad: #e5595f;
+    --mono: "JetBrains Mono", "SFMono-Regular", Consolas, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 48px 20px 32px;
+  }
+  .wrap { width: 100%; max-width: 720px; }
+  .eyebrow {
+    color: var(--pulse);
+    letter-spacing: 0.18em;
+    font-size: 11px;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  h1 {
+    font-size: 30px;
+    margin: 0 0 6px;
+    letter-spacing: -0.01em;
+  }
+  h1 span { color: var(--pulse); }
+  .sub {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 0 0 28px;
+    line-height: 1.6;
+  }
+
+  /* --- the ECG/pulse line, the signature element --- */
+  .pulseline {
+    width: 100%;
+    height: 46px;
+    margin-bottom: 28px;
+    overflow: hidden;
+  }
+  .pulseline svg { width: 100%; height: 100%; display: block; }
+  .pulseline path {
+    stroke: var(--pulse-dim);
+    stroke-width: 2;
+    fill: none;
+  }
+  .pulseline path.live {
+    stroke: var(--pulse);
+    stroke-dasharray: 600;
+    stroke-dashoffset: 600;
+    animation: draw 1.4s ease-out forwards;
+  }
+  @keyframes draw {
+    to { stroke-dashoffset: 0; }
+  }
+
+  form {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  input[type="text"] {
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid var(--panel-line);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 14px;
+    padding: 13px 14px;
+    border-radius: 6px;
+    outline: none;
+  }
+  input[type="text"]:focus {
+    border-color: var(--pulse);
+    box-shadow: 0 0 0 3px rgba(63, 214, 166, 0.15);
+  }
+  input[type="text"]::placeholder { color: var(--muted); }
+  button {
+    background: var(--pulse);
+    color: #0b1410;
+    border: none;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 14px;
+    padding: 13px 20px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: progress; }
+  button:not(:disabled):hover { background: #56e6b8; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--pulse); outline-offset: 2px; }
+
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 32px; }
+
+  .status-line {
+    font-size: 13px;
+    color: var(--muted);
+    min-height: 20px;
+    margin-bottom: 14px;
+  }
+  .status-line.error { color: var(--bad); }
+
+  .report { display: none; }
+  .report.visible { display: block; }
+
+  .report-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--panel-line);
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+  .report-head .url {
+    font-size: 13px;
+    color: var(--muted);
+    word-break: break-all;
+  }
+  .badge {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    margin-left: 12px;
+  }
+  .badge.ok { background: rgba(63,214,166,0.15); color: var(--pulse); }
+  .badge.warn { background: rgba(240,185,79,0.15); color: var(--warn); }
+  .badge.bad { background: rgba(229,89,95,0.15); color: var(--bad); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1px;
+    background: var(--panel-line);
+    border: 1px solid var(--panel-line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .cell {
+    background: var(--panel);
+    padding: 16px 18px;
+  }
+  .cell .label {
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 6px;
+  }
+  .cell .value {
+    font-size: 16px;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  .cell .value.flag-warn { color: var(--warn); }
+  .cell .value.flag-ok { color: var(--pulse); }
+  .cell.span-2 { grid-column: span 2; }
+
+  footer {
+    margin-top: 40px;
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+  }
+  footer a { color: var(--pulse); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+
+  @media (max-width: 520px) {
+    .grid { grid-template-columns: 1fr; }
+    .cell.span-2 { grid-column: span 1; }
+    form { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="eyebrow">Page Pulse</div>
+    <h1>Check a page's <span>vital signs</span>.</h1>
+    <p class="sub">Paste a URL. Page Pulse fetches it and reads out status, speed, structure, and the on-page basics search engines and screen readers care about.</p>
+
+    <div class="pulseline">
+      <svg viewBox="0 0 600 46" preserveAspectRatio="none">
+        <path d="M0,23 L140,23 L155,6 L170,40 L185,23 L230,23 L245,12 L258,34 L270,23 L600,23" />
+        <path id="livePulse" class="live" d="M0,23 L140,23 L155,6 L170,40 L185,23 L230,23 L245,12 L258,34 L270,23 L600,23" />
+      </svg>
+    </div>
+
+    <form id="auditForm">
+      <input type="text" id="urlInput" placeholder="https://example.com" autocomplete="off" required />
+      <button type="submit" id="submitBtn">Run audit</button>
+    </form>
+    <p class="hint">Works on any public page. Times out after 8 seconds.</p>
+
+    <p class="status-line" id="statusLine"></p>
+
+    <div class="report" id="report">
+      <div class="report-head">
+        <div class="url" id="reportUrl"></div>
+        <div class="badge" id="statusBadge"></div>
+      </div>
+      <div class="grid">
+        <div class="cell"><div class="label">Response time</div><div class="value" id="rtValue"></div></div>
+        <div class="cell"><div class="label">Word count</div><div class="value" id="wcValue"></div></div>
+        <div class="cell span-2"><div class="label">Page title</div><div class="value" id="titleValue"></div></div>
+        <div class="cell span-2"><div class="label">Meta description</div><div class="value" id="metaValue"></div></div>
+        <div class="cell"><div class="label">H1 count</div><div class="value" id="h1Value"></div></div>
+        <div class="cell"><div class="label">Images missing alt text</div><div class="value" id="altValue"></div></div>
+      </div>
+    </div>
+
+    <footer>
+      Built for <a href="https://digitalheroesco.com" target="_blank" rel="noopener">Digital Heroes Training Task</a>
+    </footer>
+  </div>
+
+<script>
+  const form = document.getElementById('auditForm');
+  const input = document.getElementById('urlInput');
+  const btn = document.getElementById('submitBtn');
+  const statusLine = document.getElementById('statusLine');
+  const report = document.getElementById('report');
+  const livePulse = document.getElementById('livePulse');
+
+  function resetPulseAnimation() {
+    livePulse.style.animation = 'none';
+    // Force reflow so the animation can restart
+    void livePulse.getBBox();
+    livePulse.style.animation = null;
+  }
+
+  function setStatus(message, isError) {
+    statusLine.textContent = message || '';
+    statusLine.classList.toggle('error', Boolean(isError));
+  }
+
+  function badgeClassFor(httpStatus) {
+    if (httpStatus >= 200 && httpStatus < 300) return 'ok';
+    if (httpStatus >= 300 && httpStatus < 400) return 'warn';
+    return 'bad';
+  }
+
+  function renderReport(r) {
+    document.getElementById('reportUrl').textContent = r.url;
+
+    const badge = document.getElementById('statusBadge');
+    badge.textContent = `HTTP ${r.httpStatus}`;
+    badge.className = 'badge ' + badgeClassFor(r.httpStatus);
+
+    document.getElementById('rtValue').textContent = `${r.responseTimeMs} ms`;
+    document.getElementById('wcValue').textContent = r.wordCount.toLocaleString();
+    document.getElementById('titleValue').textContent = r.title || '— missing —';
+    document.getElementById('titleValue').className = 'value' + (r.title ? '' : ' flag-warn');
+    document.getElementById('metaValue').textContent = r.metaDescription || '— missing —';
+    document.getElementById('metaValue').className = 'value' + (r.metaDescription ? '' : ' flag-warn');
+
+    const h1Value = document.getElementById('h1Value');
+    h1Value.textContent = r.h1Count;
+    h1Value.className = 'value' + (r.h1Count === 1 ? ' flag-ok' : ' flag-warn');
+
+    const altValue = document.getElementById('altValue');
+    altValue.textContent = `${r.imagesMissingAlt} of ${r.totalImages}`;
+    altValue.className = 'value' + (r.imagesMissingAlt === 0 ? ' flag-ok' : ' flag-warn');
+
+    report.classList.add('visible');
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = input.value.trim();
+    if (!url) return;
+
+    btn.disabled = true;
+    report.classList.remove('visible');
+    setStatus('Running audit…', false);
+    resetPulseAnimation();
+
+    try {
+      const res = await fetch('/api/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+
+      if (!data.ok) {
+        setStatus(data.error || 'Something went wrong.', true);
+        return;
+      }
+
+      setStatus('');
+      renderReport(data.report);
+    } catch (err) {
+      setStatus('Could not reach the server. Try again.', true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
